@@ -1,8 +1,11 @@
 package mpopenvidu
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"log"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -18,20 +21,19 @@ type OpenViduPlugin struct {
 }
 
 func (p OpenViduPlugin) FetchMetrics() (map[string]float64, error) {
+	endpoint, err := url.Parse(p.endpointUrl)
+	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || p.secret == "" {
+		return nil, errors.New("invalid OpenVidu configuration")
+	}
 	api := Api{endpointUrl: p.endpointUrl, secret: p.secret, Client: p.client}
-	sessions, err := api.GetSessions()
-	if err != nil {
-		return nil, err
+	stats := map[string]float64{"sessions_ok": 0, "nodes_ok": 0}
+	if err := api.collectSessions(stats); err != nil {
+		log.Print(err)
 	}
-	nodes, err := api.GetMediaNodes()
-	if err != nil {
-		return nil, err
+	if err := api.collectNodes(stats); err != nil {
+		log.Print(err)
 	}
-	return map[string]float64{
-		"sessions":    float64(sessions.Count),
-		"connections": float64(GetConnections(sessions)),
-		"media-nodes": float64(nodes.Count),
-	}, nil
+	return stats, nil
 }
 
 func (p OpenViduPlugin) GraphDefinition() map[string]mp.Graphs {
@@ -44,6 +46,22 @@ func (p OpenViduPlugin) GraphDefinition() map[string]mp.Graphs {
 				{Name: "sessions", Label: "sessions", Diff: false, Stacked: false},
 				{Name: "connections", Label: "connections", Diff: false, Stacked: false},
 				{Name: "media-nodes", Label: "media nodes", Diff: false, Stacked: false},
+			},
+		},
+		"nodes": {
+			Label: labelPrefix + " Media Nodes",
+			Unit:  mp.UnitInteger,
+			Metrics: []mp.Metrics{
+				{Name: "connected", Label: "connected"},
+				{Name: "disconnected", Label: "disconnected"},
+			},
+		},
+		"collection": {
+			Label: labelPrefix + " API Collection",
+			Unit:  mp.UnitInteger,
+			Metrics: []mp.Metrics{
+				{Name: "sessions_ok", Label: "sessions API success"},
+				{Name: "nodes_ok", Label: "media nodes API success"},
 			},
 		},
 	}

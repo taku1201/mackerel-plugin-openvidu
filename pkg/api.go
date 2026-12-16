@@ -3,6 +3,7 @@ package mpopenvidu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,20 @@ const requestTimeout = 5 * time.Second
 var apiClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
+
+// エラーの原因は検査用に保持し、URL や応答データをログに出さない。
+type requestError struct {
+	message string
+	cause   error
+}
+
+func (e *requestError) Error() string {
+	if errors.Is(e.cause, context.DeadlineExceeded) {
+		return e.message + ": timeout"
+	}
+	return e.message
+}
+func (e *requestError) Unwrap() error { return e.cause }
 
 type HttpClient interface {
 	Do(req *http.Request) (*http.Response, error)
@@ -39,7 +54,7 @@ func (api *Api) get(path string, dst interface{}) error {
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: request failed: %w", path, err)
+		return &requestError{message: path + ": request failed", cause: err}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -47,10 +62,10 @@ func (api *Api) get(path string, dst interface{}) error {
 	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return fmt.Errorf("%s: read response: %w", path, err)
+		return &requestError{message: path + ": read response", cause: err}
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
-		return fmt.Errorf("%s: decode response: %w", path, err)
+		return &requestError{message: path + ": decode response", cause: err}
 	}
 	return nil
 }
