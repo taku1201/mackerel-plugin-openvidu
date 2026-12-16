@@ -1,12 +1,8 @@
 package mpopenvidu
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
-	"io/ioutil"
-	"log"
-	"net/http"
 	"os"
 	"regexp"
 	"strings"
@@ -18,76 +14,24 @@ type OpenViduPlugin struct {
 	prefix      string
 	endpointUrl string
 	secret      string
-}
-
-func GetSessions(endpointUrl string, secret string) Sessions {
-	var sessions Sessions
-	client := http.Client{}
-	req, err := http.NewRequest("GET", endpointUrl+"sessions", nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-	req.SetBasicAuth("OPENVIDUAPP", secret)
-	res, err := client.Do(req)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer res.Body.Close()
-	body, err := ioutil.ReadAll(res.Body)
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = json.Unmarshal(body, &sessions)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return sessions
-}
-
-func GetConnections(sessions Sessions) int64 {
-	var connections int64 = 0
-	for _, session := range sessions.Content {
-		connections += session.Connections.Count
-	}
-	return connections
-}
-
-func GetMediaNodes(endpointUrl string, secret string) MediaNodes {
-	var mediaNodes MediaNodes
-	client := http.Client{}
-	req, err := http.NewRequest("GET", endpointUrl+"media-nodes", nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-	req.SetBasicAuth("OPENVIDUAPP", secret)
-	res, err := client.Do(req)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer res.Body.Close()
-	body, err := ioutil.ReadAll(res.Body)
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = json.Unmarshal(body, &mediaNodes)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return mediaNodes
+	client      HttpClient
 }
 
 func (p OpenViduPlugin) FetchMetrics() (map[string]float64, error) {
-	stat := make(map[string]float64)
-	// sessions
-	sessions := GetSessions(p.endpointUrl, p.secret)
-	stat["sessions"] = float64(sessions.Count)
-	// connections
-	connections := GetConnections(sessions)
-	stat["connections"] = float64(connections)
-	// media nodes
-	mediaNodes := GetMediaNodes(p.endpointUrl, p.secret)
-	stat["media-nodes"] = float64(mediaNodes.Count)
-	return stat, nil
+	api := Api{endpointUrl: p.endpointUrl, secret: p.secret, Client: p.client}
+	sessions, err := api.GetSessions()
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := api.GetMediaNodes()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]float64{
+		"sessions":    float64(sessions.Count),
+		"connections": float64(GetConnections(sessions)),
+		"media-nodes": float64(nodes.Count),
+	}, nil
 }
 
 func (p OpenViduPlugin) GraphDefinition() map[string]mp.Graphs {
