@@ -2,6 +2,7 @@ package mpopenvidu
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -59,9 +60,21 @@ func TestIndependentCollection(t *testing.T) {
 				sessions, nodes string
 				want            map[string]float64
 			}{
-				{invalid, invalid, map[string]float64{"sessions_ok": 0, "nodes_ok": 0}},
-				{invalid, allDisconnected, map[string]float64{"sessions_ok": 0, "nodes_ok": 1, "media-nodes": 2, "connected": 0, "disconnected": 2}},
-				{emptyList, invalid, map[string]float64{"sessions_ok": 1, "nodes_ok": 0, "sessions": 0, "connections": 0}},
+				{invalid, invalid, map[string]float64{"collection.sessions_ok": 0, "collection.nodes_ok": 0}},
+				{invalid, allDisconnected, map[string]float64{
+					"collection.sessions_ok": 0,
+					"collection.nodes_ok":    1,
+					"media-nodes":            2,
+					"nodes.connected":        0,
+					"nodes.disconnected":     2,
+				}},
+				{emptyList, invalid, map[string]float64{
+					"collection.sessions_ok": 1,
+					"collection.nodes_ok":    0,
+					"recording.sessions":     0,
+					"sessions":               0,
+					"connections":            0,
+				}},
 			} {
 				got := fetchLists(t, tt.sessions, tt.nodes)
 				if !reflect.DeepEqual(got, tt.want) {
@@ -81,8 +94,35 @@ func TestRequiredFields(t *testing.T) {
 	} {
 		sessions := `{"numberOfElements":2,"content":[{"connections":{"numberOfElements":1}},` + tt.session + `]}`
 		nodes := `{"numberOfElements":2,"content":[{"connected":true},` + tt.node + `]}`
-		if got := fetchLists(t, sessions, nodes); !reflect.DeepEqual(got, map[string]float64{"sessions_ok": 0, "nodes_ok": 0}) {
+		if got := fetchLists(t, sessions, nodes); !reflect.DeepEqual(got, map[string]float64{
+			"collection.sessions_ok": 0,
+			"collection.nodes_ok":    0,
+		}) {
 			t.Errorf("incomplete list produced values: %v", got)
+		}
+	}
+}
+
+func TestOptionalMetrics(t *testing.T) {
+	for _, field := range []string{"", `,"load":null`, `,"load":"70"`, `,"load":-1`, `,"load":101`} {
+		nodes := `{"numberOfElements":2,"content":[{"connected":true,"load":20},{"connected":true` + field + `}]}`
+		got := fetchLists(t, emptyList, nodes)
+		if _, ok := got["cpu.max"]; ok || got["nodes.connected"] != 2 || got["collection.nodes_ok"] != 1 {
+			t.Errorf("invalid load %q: %v", field, got)
+		}
+	}
+	for _, field := range []string{"", `,"recording":null`, `,"recording":"true"`, `,"recording":1`} {
+		sessions := `{"numberOfElements":2,"content":[{"connections":{"numberOfElements":1},"recording":true},{"connections":{"numberOfElements":0}` + field + `}]}`
+		got := fetchLists(t, sessions, emptyList)
+		if _, ok := got["recording.sessions"]; ok || got["sessions"] != 2 || got["collection.sessions_ok"] != 1 {
+			t.Errorf("invalid recording %q: %v", field, got)
+		}
+	}
+	for _, load := range []string{"0", "100"} {
+		nodes := `{"numberOfElements":1,"content":[{"connected":true,"load":` + load + `}]}`
+		got := fetchLists(t, emptyList, nodes)
+		if v, ok := got["cpu.max"]; !ok || fmt.Sprint(v) != load {
+			t.Errorf("load %s: %v", load, got)
 		}
 	}
 }

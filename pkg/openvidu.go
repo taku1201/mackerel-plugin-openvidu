@@ -26,7 +26,7 @@ func (p OpenViduPlugin) FetchMetrics() (map[string]float64, error) {
 		return nil, errors.New("invalid OpenVidu configuration")
 	}
 	api := Api{endpointUrl: p.endpointUrl, secret: p.secret, Client: p.client}
-	stats := map[string]float64{"sessions_ok": 0, "nodes_ok": 0}
+	stats := map[string]float64{"collection.sessions_ok": 0, "collection.nodes_ok": 0}
 	if err := api.collectSessions(stats); err != nil {
 		log.Print(err)
 	}
@@ -64,6 +64,16 @@ func (p OpenViduPlugin) GraphDefinition() map[string]mp.Graphs {
 				{Name: "nodes_ok", Label: "media nodes API success"},
 			},
 		},
+		"cpu": {
+			Label:   labelPrefix + " CPU",
+			Unit:    mp.UnitPercentage,
+			Metrics: []mp.Metrics{{Name: "max", Label: "maximum CPU load"}},
+		},
+		"recording": {
+			Label:   labelPrefix + " Recording",
+			Unit:    mp.UnitInteger,
+			Metrics: []mp.Metrics{{Name: "sessions", Label: "recording sessions"}},
+		},
 	}
 	return graphdef
 }
@@ -96,9 +106,31 @@ func Do() {
 	if !strings.HasSuffix(*optEndpointUrl, "/") {
 		*optEndpointUrl = *optEndpointUrl + "/"
 	}
-	mp.NewMackerelPlugin(&OpenViduPlugin{
+	plugin := OpenViduPlugin{
 		prefix:      *optPrefix,
 		endpointUrl: *optEndpointUrl,
 		secret:      *optSecret,
-	}).Run()
+	}
+	if os.Getenv("MACKEREL_AGENT_PLUGIN_META") != "" {
+		mp.NewMackerelPlugin(plugin).OutputDefinitions()
+		return
+	}
+	mp.NewMackerelPlugin(valuePlugin{plugin}).OutputValues()
+}
+
+// go-mackerel-plugin は値をメトリクス名だけで検索する。
+// 値を出力するときだけグラフ名を含め、sessions と recording.sessions を区別する。
+type valuePlugin struct{ OpenViduPlugin }
+
+func (p valuePlugin) GraphDefinition() map[string]mp.Graphs {
+	var values mp.Graphs
+	for group, graph := range p.OpenViduPlugin.GraphDefinition() {
+		for _, metric := range graph.Metrics {
+			if group != "" {
+				metric.Name = group + "." + metric.Name
+			}
+			values.Metrics = append(values.Metrics, metric)
+		}
+	}
+	return map[string]mp.Graphs{"": values}
 }
