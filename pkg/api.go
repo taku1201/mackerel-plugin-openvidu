@@ -3,8 +3,7 @@ package mpopenvidu
 import (
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
-	"log"
+	"io"
 	"net/http"
 )
 
@@ -18,53 +17,63 @@ type Api struct {
 	Client      HttpClient
 }
 
-func (api *Api) GetSessions() Sessions {
-	var sessions Sessions
-	req, err := http.NewRequest("GET", api.endpointUrl+"sessions", nil)
+func (api *Api) get(path string, dst interface{}) error {
+	req, err := http.NewRequest(http.MethodGet, api.endpointUrl+path, nil)
 	if err != nil {
-		fmt.Println(err)
+		return fmt.Errorf("%s: invalid request URL", path)
 	}
 	req.SetBasicAuth("OPENVIDUAPP", api.secret)
-	res, err := api.Client.Do(req)
+	client := api.Client
+	if client == nil {
+		client = &http.Client{}
+	}
+	res, err := client.Do(req)
 	if err != nil {
-		fmt.Println(err)
+		return fmt.Errorf("%s: request failed: %w", path, err)
 	}
 	defer res.Body.Close()
-	body, err := ioutil.ReadAll(res.Body)
+	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		fmt.Println(err)
+		return fmt.Errorf("%s: read response: %w", path, err)
 	}
-	json.Unmarshal(body, &sessions)
-	return sessions
+	if err := json.Unmarshal(body, dst); err != nil {
+		return fmt.Errorf("%s: decode response: %w", path, err)
+	}
+	return nil
+}
+
+func (api *Api) GetSessions() (Sessions, error) {
+	var sessions Sessions
+	if err := api.get("sessions", &sessions); err != nil {
+		return Sessions{}, err
+	}
+	return sessions, nil
+}
+
+func (api *Api) GetMediaNodes() (MediaNodes, error) {
+	var nodes MediaNodes
+	if err := api.get("media-nodes", &nodes); err != nil {
+		return MediaNodes{}, err
+	}
+	return nodes, nil
+}
+
+func GetSessions(endpointUrl, secret string) (Sessions, error) {
+	return (&Api{endpointUrl: endpointUrl, secret: secret}).GetSessions()
+}
+
+func GetMediaNodes(endpointUrl, secret string) (MediaNodes, error) {
+	return (&Api{endpointUrl: endpointUrl, secret: secret}).GetMediaNodes()
 }
 
 func (api *Api) GetConnections(sessions Sessions) int64 {
-	var connections int64 = 0
+	return GetConnections(sessions)
+}
+
+func GetConnections(sessions Sessions) int64 {
+	var connections int64
 	for _, session := range sessions.Content {
 		connections += session.Connections.Count
 	}
 	return connections
-}
-
-func (api *Api) GetMediaNodes() MediaNodes {
-	var mediaNodes MediaNodes
-	req, err := http.NewRequest("GET", api.endpointUrl+"media-nodes", nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-	req.SetBasicAuth("OPENVIDUAPP", api.secret)
-	res, err := api.Client.Do(req)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer res.Body.Close()
-	body, err := ioutil.ReadAll(res.Body)
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = json.Unmarshal(body, &mediaNodes)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return mediaNodes
 }
