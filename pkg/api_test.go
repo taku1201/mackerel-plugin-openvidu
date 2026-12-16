@@ -28,7 +28,7 @@ func (b *trackedBody) Close() error {
 	return nil
 }
 
-func TestFetchMetricsErrors(t *testing.T) {
+func TestAPIErrors(t *testing.T) {
 	failure := errors.New("transport failed")
 	for _, tt := range []struct {
 		name, path     string
@@ -53,10 +53,15 @@ func TestFetchMetricsErrors(t *testing.T) {
 				bodies = append(bodies, body)
 				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 			})
-			plugin := OpenViduPlugin{endpointUrl: "https://example.invalid/", client: client}
-			got, err := plugin.FetchMetrics()
-			if got != nil || err == nil || !strings.Contains(err.Error(), tt.path) {
-				t.Fatalf("FetchMetrics() = %v, %v; want nil and error for %s", got, err, tt.path)
+			api := Api{endpointUrl: "https://example.invalid/", Client: client}
+			var err error
+			if tt.path == "sessions" {
+				_, err = api.GetSessions()
+			} else {
+				_, err = api.GetMediaNodes()
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.path) || strings.Contains(err.Error(), failure.Error()) {
+				t.Fatalf("unexpected API error: %v", err)
 			}
 			if tt.transportError && !errors.Is(err, failure) {
 				t.Errorf("lost transport error: %v", err)
@@ -71,7 +76,7 @@ func TestFetchMetricsErrors(t *testing.T) {
 }
 
 func TestInvalidRequest(t *testing.T) {
-	plugin := OpenViduPlugin{endpointUrl: "://", client: clientFunc(func(*http.Request) (*http.Response, error) {
+	plugin := OpenViduPlugin{secret: "test-only", endpointUrl: "://", client: clientFunc(func(*http.Request) (*http.Response, error) {
 		t.Fatal("invalid request sent to client")
 		return nil, nil
 	})}

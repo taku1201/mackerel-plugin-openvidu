@@ -19,13 +19,13 @@ func TestFetchMetrics(t *testing.T) {
 			"empty",
 			`{"numberOfElements":0,"content":[]}`,
 			`{"numberOfElements":0,"content":[]}`,
-			map[string]float64{"sessions": 0, "connections": 0, "media-nodes": 0},
+			map[string]float64{"sessions": 0, "connections": 0, "media-nodes": 0, "nodes_ok": 1, "sessions_ok": 1, "connected": 0, "disconnected": 0},
 		},
 		{
 			"idle",
 			`{"numberOfElements":0,"content":[]}`,
 			`{"numberOfElements":1,"content":[{"connected":true}]}`,
-			map[string]float64{"sessions": 0, "connections": 0, "media-nodes": 1},
+			map[string]float64{"sessions": 0, "connections": 0, "media-nodes": 1, "nodes_ok": 1, "sessions_ok": 1, "connected": 1, "disconnected": 0},
 		},
 		{
 			"multiple sessions and a disconnected node",
@@ -34,7 +34,7 @@ func TestFetchMetrics(t *testing.T) {
     {"connections":{"numberOfElements":3},"recording":false}
    ]}`,
 			`{"numberOfElements":2,"content":[{"connected":true},{"connected":false}]}`,
-			map[string]float64{"sessions": 2, "connections": 5, "media-nodes": 2},
+			map[string]float64{"sessions": 2, "connections": 5, "media-nodes": 2, "nodes_ok": 1, "sessions_ok": 1, "connected": 1, "disconnected": 1},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -85,6 +85,14 @@ func TestGraphDefinition(t *testing.T) {
 					{Name: "connections", Label: "connections"},
 					{Name: "media-nodes", Label: "media nodes"},
 				}},
+				"nodes": {
+					Label: tt.label + " Media Nodes", Unit: mp.UnitInteger,
+					Metrics: []mp.Metrics{{Name: "connected", Label: "connected"}, {Name: "disconnected", Label: "disconnected"}},
+				},
+				"collection": {
+					Label: tt.label + " API Collection", Unit: mp.UnitInteger,
+					Metrics: []mp.Metrics{{Name: "sessions_ok", Label: "sessions API success"}, {Name: "nodes_ok", Label: "media nodes API success"}},
+				},
 			}
 			if got := plugin.GraphDefinition(); !reflect.DeepEqual(got, want) {
 				t.Errorf("graphs = %#v, want %#v", got, want)
