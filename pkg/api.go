@@ -1,11 +1,19 @@
 package mpopenvidu
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 )
+
+const requestTimeout = 5 * time.Second
+
+var apiClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 type HttpClient interface {
 	Do(req *http.Request) (*http.Response, error)
@@ -18,20 +26,25 @@ type Api struct {
 }
 
 func (api *Api) get(path string, dst interface{}) error {
-	req, err := http.NewRequest(http.MethodGet, api.endpointUrl+path, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api.endpointUrl+path, nil)
 	if err != nil {
 		return fmt.Errorf("%s: invalid request URL", path)
 	}
 	req.SetBasicAuth("OPENVIDUAPP", api.secret)
 	client := api.Client
 	if client == nil {
-		client = &http.Client{}
+		client = apiClient
 	}
 	res, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("%s: request failed: %w", path, err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: HTTP %d", path, res.StatusCode)
+	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return fmt.Errorf("%s: read response: %w", path, err)
