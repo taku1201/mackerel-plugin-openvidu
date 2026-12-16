@@ -90,12 +90,34 @@ func Do() {
 		optPrefix      = flag.String("metric-key-prefix", "", "Metric key prefix")
 		optEndpointUrl = flag.String("endpoint-url", "", "API Endpoint URL")
 		optSecret      = flag.String("secret", "", "OpenVidu Secret")
+		optSecretFile  = flag.String("secret-file", "", "File containing the OpenVidu secret")
 	)
 	r := regexp.MustCompile("https?://(.*)/openvidu/api/?")
 	flag.Parse()
-	if *optSecret == "" {
-		flag.Usage()
-		fmt.Println("OpenVidu secret is empty")
+	var direct, fromFile bool
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "secret":
+			direct = true
+		case "secret-file":
+			fromFile = true
+		}
+	})
+	if direct == fromFile {
+		fmt.Fprintln(os.Stderr, "specify exactly one of -secret or -secret-file")
+		os.Exit(1)
+	}
+	secret := *optSecret
+	if fromFile {
+		var err error
+		secret, err = readSecretFile(*optSecretFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if secret == "" {
+		fmt.Fprintln(os.Stderr, "OpenVidu secret is empty")
 		os.Exit(1)
 	}
 	if !r.MatchString(*optEndpointUrl) {
@@ -109,7 +131,7 @@ func Do() {
 	plugin := OpenViduPlugin{
 		prefix:      *optPrefix,
 		endpointUrl: *optEndpointUrl,
-		secret:      *optSecret,
+		secret:      secret,
 	}
 	if os.Getenv("MACKEREL_AGENT_PLUGIN_META") != "" {
 		mp.NewMackerelPlugin(plugin).OutputDefinitions()
